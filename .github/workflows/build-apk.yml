@@ -1,38 +1,28 @@
-name: Build APK
-
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch: {}
-
+# Builds the Android arm64 library (debug + release) with GitHub's preinstalled Android NDK.
+# Use: put this project in a GitHub repo -> Actions tab -> "Build Android library" -> Run workflow
+#      -> when it finishes, download the artifact "android-libs" and copy the two .so files into
+#      addons/phonecam/bin/ . (UNTESTED: written without access to an NDK; if a step fails, send me the log.)
+name: Build Android library
+on: workflow_dispatch
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  android:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - run: pip install scons
+      - run: git clone --depth 1 -b godot-4.2-stable https://github.com/godotengine/godot-cpp.git godot-cpp
+      - run: git clone --depth 1 -b n6.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg-src
+      - name: Static FFmpeg for arm64
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          bash tools/build_ffmpeg_android.sh ffmpeg-src "$PWD/thirdparty/ffmpeg-android-arm64"
+      - name: Extension (debug + release)
+        run: |
+          export ANDROID_NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          for t in template_debug template_release; do
+            scons platform=android arch=arm64 android_api_level=24 target=$t ffmpeg_prefix="$PWD/thirdparty/ffmpeg-android-arm64" -j4
+          done
+      - uses: actions/upload-artifact@v4
         with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.7"
-
-      - name: Unzip project source
-        run: unzip -o warpline_source.zip -d .
-
-      - name: Build debug APK
-        run: gradle -p warpline assembleDebug
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: warpline-debug-apk
-          path: warpline/app/build/outputs/apk/debug/*.apk
+          name: android-libs
+          path: addons/phonecam/bin/*.so
